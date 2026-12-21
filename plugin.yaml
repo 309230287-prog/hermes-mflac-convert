@@ -1,0 +1,8 @@
+name: mflac-convert
+version: 0.1.0
+description: "QQ音乐加密文件（.mflac/.mgg）批量转 FLAC/OGG：左侧导航页，可填源文件路径，密钥来源自动选择（本地密钥库 → 插件凭证 → 客户端静默启动 → 手工 ekey），转完自动 ffprobe + 全流解码校验。仅用于解密本机自己账号下载的文件。"
+author: weis
+kind: standalone
+requires_hermes: ">=0.21.5"
+platforms:
+  - windows

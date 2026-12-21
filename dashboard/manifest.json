@@ -1,0 +1,7 @@
+{
+  "name": "mflac-convert",
+  "label": "加密音乐转换",
+  "icon": "music",
+  "version": "0.1.0",
+  "api": "plugin_api.py"
+}
