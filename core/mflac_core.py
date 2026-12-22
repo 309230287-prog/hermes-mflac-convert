@@ -470,11 +470,16 @@ def convert(path: str, out_dir: str | None = None, overwrite: bool = False,
         data = f.read(info["audio_len"])
     plain = decrypt_rc4(key, data) if len(key) > 300 else decrypt_map(key, data)
     head = plain[:4]
-    if head not in (b"fLaC", b"OggS"):
-        raise RuntimeError(f"解密结果既不是 FLAC 也不是 Ogg（首 4 字节 {head!r}），密钥可能不匹配")
+    if head == b"fLaC":
+        ext = ".flac"
+    elif head == b"OggS":
+        ext = ".ogg"
+    elif plain[4:8] == b"ftyp":
+        ext = ".m4a"          # 全景声(.mmp4) 解出来是 MP4 容器
+    else:
+        raise RuntimeError(f"解密结果既不是 FLAC / Ogg / MP4（首 8 字节 {plain[:8]!r}），密钥可能不匹配")
 
     # 输出扩展名按**实际内容**定，不按源文件扩展名（.mgg 里其实是 Ogg Vorbis）
-    ext = ".flac" if head == b"fLaC" else ".ogg"
     base = os.path.splitext(path)[0]
     out = os.path.join(out_dir or os.path.dirname(path), os.path.basename(base) + ext)
     if os.path.exists(out) and not overwrite:
@@ -482,14 +487,40 @@ def convert(path: str, out_dir: str | None = None, overwrite: bool = False,
         while os.path.exists(f"{base} ({i}){ext}"):
             i += 1
         out = os.path.join(out_dir or os.path.dirname(path), f"{os.path.basename(base)} ({i}){ext}")
+    # 防御：输出与源文件同路径（勾了「覆盖同名输出」时会出现）绝不能原地写——
+    # 写完再按 source_action=delete 删源，唯一副本就没了。改写到同级 *.decoded<ext>。
+    collided = os.path.abspath(out) == os.path.abspath(path)
+    if collided:
+        stem = os.path.join(os.path.dirname(path),
+                            os.path.splitext(os.path.basename(path))[0] + ".decoded")
+        out = stem + ext
+        if os.path.exists(out) and not overwrite:
+            i = 1
+            while os.path.exists(f"{stem} ({i}){ext}"):
+                i += 1
+            out = f"{stem} ({i}){ext}"
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-    with open(out, "wb") as f:
-        f.write(plain)
+    # 先写 .part 再原子替换：中途失败不留下半截输出，也不会破坏已有文件
+    tmp = out + ".part"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(plain)
+        os.replace(tmp, out)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
-    return {"ok": True, "out": out, "kind": kind, "key_source": src, "key_len": len(key),
-            "cipher": "RC4" if len(key) > 300 else "Map",
-            "bytes": len(plain), "elapsed": round(time.time() - t0, 1),
-            "songmid": info.get("songmid"), "filename": info.get("filename")}
+    res = {"ok": True, "out": out, "kind": kind, "key_source": src, "key_len": len(key),
+           "cipher": "RC4" if len(key) > 300 else "Map",
+           "bytes": len(plain), "elapsed": round(time.time() - t0, 1),
+           "songmid": info.get("songmid"), "filename": info.get("filename")}
+    if collided:
+        res["out_collided_with_source"] = True
+    return res
 
 
 def verify(path: str) -> dict:
